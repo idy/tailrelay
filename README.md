@@ -24,7 +24,7 @@ curl -fsSL https://raw.githubusercontent.com/idy/tailrelay/main/install.sh | sh
 Pin a release or install without administrator access:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/idy/tailrelay/main/install.sh | sh -s -- --version 0.1.2 --no-sudo
+curl -fsSL https://raw.githubusercontent.com/idy/tailrelay/main/install.sh | sh -s -- --version 0.1.3 --no-sudo
 ```
 
 Linux installation prefers a Debian package when apt/dpkg and administrator
