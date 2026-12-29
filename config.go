@@ -59,6 +59,7 @@ type ProxyConfig struct {
 	Server          string `yaml:"server"`
 	CredentialsFile string `yaml:"credentials_file"`
 	UDP             bool   `yaml:"udp"`
+	IPv6            bool   `yaml:"ipv6"`
 	ConnectTimeout  string `yaml:"connect_timeout"`
 }
 

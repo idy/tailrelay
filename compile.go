@@ -49,7 +49,19 @@ func compile(config Config, loginOnly bool) (Compiled, error) {
 	if !config.Proxy.UDP {
 		rules = append(rules, object{"network": "udp", "action": "reject"})
 	}
-	dnsRules := []object{{"inbound": allowedInbounds, "action": "route", "server": "exit"}}
+	if !config.Proxy.IPv6 {
+		rules = append(rules, object{"ip_cidr": []string{"::/0"}, "action": "reject"})
+	}
+	var dnsRules []object
+	if !config.Proxy.IPv6 {
+		dnsRules = append(dnsRules, object{
+			"inbound":    allowedInbounds,
+			"query_type": "AAAA",
+			"action":     "predefined",
+			"rcode":      "NOERROR",
+		})
+	}
+	dnsRules = append(dnsRules, object{"inbound": allowedInbounds, "action": "route", "server": "exit"})
 	if loginOnly {
 		// A login command cannot serve client traffic or peer DNS, even if
 		// a previous run's routes remain approved in the control plane.
@@ -73,7 +85,8 @@ func compile(config Config, loginOnly bool) (Compiled, error) {
 			"type": ispOutboundType, "tag": "isp",
 			"server": proxy.Addr().String(), "server_port": proxy.Port(),
 			"username": "<runtime>", "password": "<runtime>",
-			"udp": config.Proxy.UDP, "connect_timeout": config.Proxy.ConnectTimeout,
+			"udp": config.Proxy.UDP, "ipv6": config.Proxy.IPv6,
+			"connect_timeout": config.Proxy.ConnectTimeout,
 		}},
 		"dns": object{
 			"servers": []object{
@@ -98,18 +111,22 @@ func compile(config Config, loginOnly bool) (Compiled, error) {
 		}},
 	}
 	if config.LocalTUN != nil && !loginOnly {
+		tunAddresses := []string{"172.29.0.1/30"}
+		tunExclude := []string{config.LocalTUN.ManagementSubnet, "127.0.0.0/8"}
+		if config.Proxy.IPv6 {
+			tunAddresses = append(tunAddresses, "fdfe:29::1/126")
+			tunExclude = append(tunExclude, "::1/128")
+		}
 		native["inbounds"] = []object{{
 			"type": "tun", "tag": "local-tun",
 			"interface_name": config.LocalTUN.InterfaceName,
 			"netns":          config.LocalTUN.Namespace,
-			"address":        []string{"172.29.0.1/30", "fdfe:29::1/126"},
+			"address":        tunAddresses,
 			// The namespace's resolv.conf is deployment-owned. Do not change
 			// host DNS or depend on systemd-resolved.
 			"dns_mode": "disabled", "stack": "gvisor", "mtu": 1500,
 			"auto_route": true, "strict_route": true,
-			"route_exclude_address": []string{
-				config.LocalTUN.ManagementSubnet, "127.0.0.0/8", "::1/128",
-			},
+			"route_exclude_address": tunExclude,
 		}}
 	}
 	wire, err := json.MarshalIndent(native, "", "  ")

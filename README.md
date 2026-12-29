@@ -61,6 +61,7 @@ proxy:
   server: 203.0.113.10:12324
   credentials_file: /etc/tailrelay/isp-a.credentials.json
   udp: false
+  ipv6: false
 dns:
   server: 1.1.1.1
   server_name: cloudflare-dns.com
@@ -107,6 +108,10 @@ Route advertisement and approval are separate operations.
 - Ordinary UDP is off, including QUIC/STUN, games and voice. Enable `proxy.udp`
   only with a verified UDP ASSOCIATE provider whose relay IP matches its proxy.
   ICMP forwarding is refused.
+- IPv6 egress and `AAAA` DNS answers are off by default because most residential
+  and ISP SOCKS5 providers are IPv4-only; returning `AAAA` over high-latency
+  SOCKS5 links triggers dual-stack Happy Eyeballs aborts. Enable `proxy.ipv6`
+  only with a verified IPv6-capable proxy.
 - Private, loopback, link-local, cloud-metadata, Tailnet, multicast and FakeIP
   destinations are rejected. This is not a subnet router.
 

@@ -36,6 +36,24 @@ func TestLocalTUNCompilationAndValidation(t *testing.T) {
 		tun["auto_route"] != true || tun["dns_mode"] != "disabled" || tun["stack"] != "gvisor" {
 		t.Fatalf("unexpected local TUN: %+v", tun)
 	}
+	addrs := tun["address"].([]any)
+	if len(addrs) != 1 || addrs[0] != "172.29.0.1/30" {
+		t.Fatalf("default IPv4-only local TUN must not assign IPv6: %+v", addrs)
+	}
+	ipv6Config := config
+	ipv6Config.Proxy.IPv6 = true
+	ipv6Compiled, err := Compile(ipv6Config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ipv6Native object
+	if err := json.Unmarshal(ipv6Compiled.JSON, &ipv6Native); err != nil {
+		t.Fatal(err)
+	}
+	ipv6Addrs := ipv6Native["inbounds"].([]any)[0].(map[string]any)["address"].([]any)
+	if len(ipv6Addrs) != 2 || ipv6Addrs[0] != "172.29.0.1/30" || ipv6Addrs[1] != "fdfe:29::1/126" {
+		t.Fatalf("opt-in IPv6 local TUN missing IPv6 address: %+v", ipv6Addrs)
+	}
 	endpoint := native["endpoints"].([]any)[0].(map[string]any)
 	if endpoint["system_interface"] != false || endpoint["state_directory"] != config.StateDir+"/tailscale" {
 		t.Fatal("local TUN changed the retained userspace Tailscale identity")

@@ -89,6 +89,7 @@ type Status struct {
 	AdvertiseExitNode bool      `json:"advertise_exit_node"`
 	Proxy             string    `json:"proxy"`
 	UDP               bool      `json:"udp"`
+	IPv6              bool      `json:"ipv6"`
 	StartedAt         time.Time `json:"started_at"`
 	UpdatedAt         time.Time `json:"updated_at"`
 }
@@ -140,7 +141,7 @@ func Run(ctx context.Context, config Config, run RunOptions) (runErr error) {
 	status := Status{
 		Name: config.Name, Hostname: config.Tailscale.Hostname, PID: os.Getpid(),
 		Phase: "starting", AdvertiseExitNode: !run.LoginOnly,
-		Proxy: config.Proxy.Server, UDP: config.Proxy.UDP, StartedAt: time.Now().UTC(),
+		Proxy: config.Proxy.Server, UDP: config.Proxy.UDP, IPv6: config.Proxy.IPv6, StartedAt: time.Now().UTC(),
 	}
 	save := func() error {
 		status.UpdatedAt = time.Now().UTC()
