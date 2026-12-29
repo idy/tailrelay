@@ -275,3 +275,17 @@ func TestUDPRequiresOptInAndSameISPAddress(t *testing.T) {
 		t.Fatal("proxy redirected datagrams to a different physical egress")
 	}
 }
+
+func TestIPv6RequiresOptIn(t *testing.T) {
+	fixture := startSOCKS(t, nil, "", M.Socksaddr{})
+	disabled := fixtureOutbound(t, fixture.address, false)
+	if conn, err := disabled.DialContext(context.Background(), "tcp", M.ParseSocksaddr("[2607:6bc0::10]:443")); err == nil {
+		conn.Close()
+		t.Fatal("IPv6 egress was enabled without opt-in")
+	}
+	select {
+	case <-fixture.requests:
+		t.Fatal("disabled IPv6 destination reached the ISP proxy")
+	default:
+	}
+}

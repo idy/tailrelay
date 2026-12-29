@@ -24,6 +24,7 @@ type ispOptions struct {
 	Username       string `json:"username"`
 	Password       string `json:"password"`
 	UDP            bool   `json:"udp"`
+	IPv6           bool   `json:"ipv6"`
 	ConnectTimeout string `json:"connect_timeout"`
 }
 
@@ -35,6 +36,7 @@ type ispOutbound struct {
 	credentials Credentials
 	timeout     time.Duration
 	udp         bool
+	ipv6        bool
 	gate        *forwardingGate
 }
 
@@ -63,7 +65,7 @@ func newISPOutbound(ctx context.Context, _ adapter.Router, _ log.ContextLogger, 
 	return &ispOutbound{
 		Adapter:     outbound.NewAdapter(ispOutboundType, tag, networks, nil),
 		server:      netip.AddrPortFrom(address.Unmap(), options.ServerPort),
-		credentials: credentials, timeout: timeout, udp: options.UDP,
+		credentials: credentials, timeout: timeout, udp: options.UDP, ipv6: options.IPv6,
 		gate: gate,
 	}, nil
 }
@@ -77,6 +79,9 @@ func (p *ispOutbound) DialContext(ctx context.Context, network string, destinati
 	}
 	if destination.IsDomain() || !destination.Addr.IsValid() || destination.Port == 0 {
 		return nil, errors.New("forwarded destinations must be literal IP addresses with a nonzero port")
+	}
+	if !p.ipv6 && destination.Addr.Unmap().Is6() {
+		return nil, errors.New("ISP proxy does not allow IPv6 destinations")
 	}
 	command := byte(socks5.CommandConnect)
 	if network == "udp" {

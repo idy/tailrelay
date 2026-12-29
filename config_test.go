@@ -32,7 +32,7 @@ func TestConfigStrictnessAndPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	if config.Tailscale.Hostname != "tailrelay-isp-sf" || config.Tailscale.ListenPort != 0 ||
-		config.Proxy.UDP || config.Proxy.CredentialsFile != filepath.Join(base, "proxy.json") {
+		config.Proxy.UDP || config.Proxy.IPv6 || config.Proxy.CredentialsFile != filepath.Join(base, "proxy.json") {
 		t.Fatalf("unexpected defaults: %+v", config)
 	}
 	for name, yaml := range map[string]string{

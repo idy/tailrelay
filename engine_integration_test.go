@@ -215,8 +215,12 @@ func (w dnsWriter) WritePacket(buffer *buf.Buffer, _ M.Socksaddr) error {
 }
 
 func udpQuery(instance *box.Box, name string, timeout time.Duration) (*dns.Msg, error) {
+	return udpQueryType(instance, name, dns.TypeA, timeout)
+}
+
+func udpQueryType(instance *box.Box, name string, qtype uint16, timeout time.Duration) (*dns.Msg, error) {
 	query := new(dns.Msg)
-	query.SetQuestion(dns.Fqdn(name), dns.TypeA)
+	query.SetQuestion(dns.Fqdn(name), qtype)
 	wire, _ := query.Pack()
 	writer := dnsWriter{replies: make(chan []byte, 1)}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -376,5 +380,72 @@ func TestDNSRejectsIncorrectTLSIdentity(t *testing.T) {
 	case <-proxy.requests:
 	default:
 		t.Fatal("TLS verification test never reached the ISP proxy")
+	}
+}
+
+func TestIPv4OnlyDefaultSuppressesAAAAAndRejectsPublicIPv6(t *testing.T) {
+	var served atomic.Int32
+	doh := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
+		served.Add(1)
+		wire, _ := io.ReadAll(io.LimitReader(request.Body, 4096))
+		query := new(dns.Msg)
+		if query.Unpack(wire) != nil || len(query.Question) != 1 {
+			http.Error(w, "bad DNS", http.StatusBadRequest)
+			return
+		}
+		reply := new(dns.Msg)
+		reply.SetReply(query)
+		reply.RecursionAvailable = true
+		switch query.Question[0].Qtype {
+		case dns.TypeA:
+			reply.Answer = []dns.RR{&dns.A{
+				Hdr: dns.RR_Header{Name: query.Question[0].Name, Rrtype: dns.TypeA, Class: dns.ClassINET, Ttl: 0},
+				A:   net.IPv4(160, 79, 104, 10),
+			}}
+		case dns.TypeAAAA:
+			reply.Answer = []dns.RR{&dns.AAAA{
+				Hdr:  dns.RR_Header{Name: query.Question[0].Name, Rrtype: dns.TypeAAAA, Class: dns.ClassINET, Ttl: 0},
+				AAAA: net.ParseIP("2607:6bc0::10"),
+			}}
+		}
+		wire, _ = reply.Pack()
+		w.Header().Set("Content-Type", "application/dns-message")
+		_, _ = w.Write(wire)
+	}))
+	t.Cleanup(doh.Close)
+	certificate := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: doh.Certificate().Raw})
+	destination := doh.Listener.Addr().String()
+	proxy := startSOCKS(t, map[string]string{destination: destination}, "", M.Socksaddr{})
+	config := testConfig(t, "claude-6")
+	config.Proxy.Server = proxy.address
+	host, portText, _ := net.SplitHostPort(destination)
+	config.DNS.Server, config.DNS.Port, config.DNS.ServerName = host, mustPort(t, portText), "example.com"
+
+	instance := startTestEngine(t, config, certificate, false)
+	if result := instance.Router().PreMatch(flow("[2607:6bc0::10]:443", "tcp"), nil); result.Action != adapter.PreMatchReject {
+		t.Fatalf("default IPv4-only relay did not reject public IPv6: %+v", result)
+	}
+	aaaa, err := udpQueryType(instance, "platform.claude.invalid", dns.TypeAAAA, 3*time.Second)
+	if err != nil || aaaa.Rcode != dns.RcodeSuccess || len(aaaa.Answer) != 0 {
+		t.Fatalf("default IPv4-only relay must answer AAAA with empty NOERROR: answer=%v err=%v", aaaa, err)
+	}
+	if served.Load() != 0 {
+		t.Fatalf("suppressed AAAA query contacted upstream DoH (%d times)", served.Load())
+	}
+	a, err := udpQueryType(instance, "platform.claude.invalid", dns.TypeA, 3*time.Second)
+	if err != nil || len(a.Answer) != 1 || a.Answer[0].(*dns.A).A.String() != "160.79.104.10" {
+		t.Fatalf("A query failed under default IPv4-only relay: answer=%v err=%v", a, err)
+	}
+
+	// Opt-in proxy.ipv6 enables both AAAA resolution and public IPv6 routing.
+	optInConfig := config
+	optInConfig.Proxy.IPv6 = true
+	optIn := startTestEngine(t, optInConfig, certificate, false)
+	if result := optIn.Router().PreMatch(flow("[2607:6bc0::10]:443", "tcp"), nil); result.Action == adapter.PreMatchReject || result.Action == adapter.PreMatchDrop {
+		t.Fatalf("opt-in proxy.ipv6 still rejected public IPv6: %+v", result)
+	}
+	aaaaOptIn, err := udpQueryType(optIn, "platform.claude.invalid", dns.TypeAAAA, 3*time.Second)
+	if err != nil || len(aaaaOptIn.Answer) != 1 {
+		t.Fatalf("opt-in proxy.ipv6 did not resolve AAAA: answer=%v err=%v", aaaaOptIn, err)
 	}
 }
